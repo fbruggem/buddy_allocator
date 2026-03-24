@@ -142,16 +142,53 @@ impl<'a> BuddyAllocator<'a> {
         None
     }
 
-    pub fn dealloc(&mut self, mut ptr: u32, size: u32) {
-        let mut pages = size / PAGE_SIZE;
-        if size % PAGE_SIZE != 0 {
-            pages += 1;
+    pub fn alloc_at(&mut self, ptr: u32, size: u32) -> Option<u32> {
+        let mut smallest_order = None;
+
+        for o in 0..4 {
+            let order_size = 2u32.pow(o);
+
+            let mut pages = (size + ptr % (order_size * PAGE_SIZE)) / PAGE_SIZE;
+            if size % PAGE_SIZE != 0 {
+                pages += 1;
+            }
+            if pages <= order_size {
+                smallest_order = Some(o);
+                break;
+            }
         }
 
+        let smallest_order = smallest_order?;
+
+        println!("smallest_order {}", smallest_order);
+
+        for o in (smallest_order + 1..4).rev() {
+            println!("order {}", o);
+            let entry_size = 2u32.pow(o) * PAGE_SIZE;
+            let index_node = ptr / entry_size;
+
+            self.split_node(index_node as usize, o as usize);
+        }
+        self.print();
+
+        let entry_size = 2u32.pow(smallest_order) * PAGE_SIZE;
+        if let Some(_) = self.orders[smallest_order as usize][ptr as usize / entry_size as usize] {
+            self.node_remove((ptr / entry_size) as usize, smallest_order as usize);
+            return Some(ptr);
+        }
+
+        None
+    }
+
+    pub fn dealloc(&mut self, ptr: u32, size: u32) {
         let mut order = None;
 
         for o in 0..4 {
             let order_size = 2u32.pow(o);
+            let mut pages = (size + ptr % (order_size * PAGE_SIZE)) / PAGE_SIZE;
+            if size % PAGE_SIZE != 0 {
+                pages += 1;
+            }
 
             if pages <= order_size {
                 order = Some(o);
@@ -185,9 +222,7 @@ impl<'a> BuddyAllocator<'a> {
     pub fn split(&mut self, order: u32) {
         match self.orders_head[order as usize] {
             Some(next) => {
-                self.node_remove(next as usize, order as usize);
-                self.node_add(next as usize * 2, order as usize - 1);
-                self.node_add((next as usize * 2) + 1, order as usize - 1);
+                self.split_node(next as usize, order as usize);
                 return;
             }
             None => {
@@ -198,10 +233,16 @@ impl<'a> BuddyAllocator<'a> {
         }
 
         if let Some(next) = self.orders_head[order as usize] {
-            self.node_remove(next as usize, order as usize);
-            self.node_add(next as usize * 2, order as usize - 1);
-            self.node_add((next as usize * 2) + 1, order as usize - 1);
+            self.split_node(next as usize, order as usize);
         }
+    }
+
+    pub fn split_node(&mut self, index_node: usize, index_order: usize) {
+        assert!(index_order != 0);
+
+        self.node_remove(index_node, index_order);
+        self.node_add((index_node * 2) + 1, index_order - 1);
+        self.node_add(index_node * 2, index_order - 1);
     }
 
     pub fn node_add(&mut self, index_node: usize, index_order: usize) {
@@ -280,17 +321,22 @@ fn main() {
     };
 
     buddy.print();
-    for i in 0..8 {
-        let a = buddy.alloc(10);
-        println!("{:x}", a.unwrap());
-    }
+    let a = buddy.alloc_at(0x3000, 0x1000);
+    println!("{:x}", a.unwrap());
     buddy.print();
-    for i in 0..8 {
-        buddy.dealloc(i * PAGE_SIZE, 10);
-    }
-    buddy.print();
-    buddy.coalesce();
-    buddy.print();
+    //
+    // buddy.print();
+    // for i in 0..8 {
+    //     let a = buddy.alloc(10);
+    //     println!("{:x}", a.unwrap());
+    // }
+    // buddy.print();
+    // for i in 0..7 {
+    //     buddy.dealloc(i * PAGE_SIZE, 10);
+    // }
+    // buddy.print();
+    // buddy.coalesce();
+    // buddy.print();
     return;
 
     let a = buddy.alloc(10);
