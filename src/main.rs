@@ -321,7 +321,7 @@ fn main() {
     };
 
     buddy.print();
-    let a = buddy.alloc_at(0x3000, 0x1000);
+    let a = buddy.alloc_at(0x3000, 0x2000);
     println!("{:x}", a.unwrap());
     buddy.print();
     //
